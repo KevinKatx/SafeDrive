@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>SafeDrive</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <!-- Leaflet CSS for Maps -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+        crossorigin=""/>
+    <!-- Font Awesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Custom CSS Styles -->
+    <link rel="stylesheet" href="css/index.css">
+    <!-- Preload TensorFlow.js and FaceMesh Model -->
+    <script>
+        // Check if we're online and try to preload the model
+        if (navigator.onLine) {
+            console.log("Online - preloading model");
+            if ('caches' in window) {
+                const modelUrls = [
+                    'https://cdn.jsdelivr.net/npm/@tensorflow-models/facemesh@0.0.5/dist/facemesh.min.js',
+                    'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.11.0/dist/tf.min.js'
+                ];
+                caches.open('model-cache-v1').then(cache => {
+                    return Promise.all(modelUrls.map(url => {
+                        return fetch(url).then(response => {
+                            if (response.ok) {
+                                return cache.put(url, response);
+                            }
+                        }).catch(err => console.warn('Failed to cache:', url, err));
+                    }));
+                }).catch(err => console.warn('Failed to cache models:', err));
+            }
+        } else {
+            console.log("Offline - will use cached model if available");
+        }
+    </script>
+    <!-- Load TensorFlow.js -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.11.0/dist/tf.min.js"></script>
+    
+    <!-- Load FaceMesh -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/facemesh@0.0.5/dist/facemesh.min.js"></script>
+    <!-- Essential Libraries - Correct Order -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.11.0/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/face-landmarks-detection@1.0.2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619"></script>
+    <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/ort.min.js"></script>
+
+</head>
+<body>
+    <nav class="navbar">
+        <a class="navbar-brand" href="#">SafeDrive</a>
+    </nav>
+    <!-- Button Grid -->
+    <div class="container mt-5">
+        <h1 class="text-center mb-5">Driver Assistance System</h1>
+        <div class="row">
+            <div class="col-12 col-md-4">
+                <div class="feature-card">
+                    <div class="feature-icon">
+                        <i class="fas fa-eye"></i>
+                    </div>
+                    <div class="feature-body">
+                        <h3 class="feature-title">Driver Drowsiness</h3>
+                        <p class="feature-text">Real-time monitoring to detect driver drowsiness and prevent accidents.</p>
+                        <button class="btn btn-primary mt-4" data-modal="drowsinessModal">
+                            <i class="fas fa-play-circle"></i> Open
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-md-4">
+                <div class="feature-card">
+                    <div class="feature-icon">
+                        <i class="fas fa-map-marked-alt"></i>
+                    </div>
+                    <div class="feature-body">
+                        <h3 class="feature-title">Maps Navigation</h3>
+                        <p class="feature-text">Navigate using pre-downloaded map data.</p>
+                        <button class="btn btn-primary mt-4" data-modal="offlineMapsModal">
+                            <i class="fas fa-map"></i> Open
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-md-4">
+                <div class="feature-card">
+                    <div class="feature-icon">
+                        <i class="fas fa-tachometer-alt"></i>
+                    </div>
+                    <div class="feature-body">
+                        <h3 class="feature-title">Speed Limiter</h3>
+                        <p class="feature-text">Set and monitor your speed limit to drive safely.</p>
+                        <button class="btn btn-primary mt-4" data-modal="speedLimiterModal">
+                            <i class="fas fa-gauge-high"></i> Open
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-md-4">
+                <div class="feature-card">
+                    <div class="feature-icon">
+                        <i class="fas fa-cog"></i>
+                    </div>
+                    <div class="feature-body">
+                        <h3 class="feature-title">Settings</h3>
+                        <p class="feature-text">Customize your driver assistance experience.</p>
+                        <button class="btn btn-primary mt-4" data-modal="settingsModal">
+                            <i class="fas fa-sliders"></i> Open
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-md-4">
+                <div class="feature-card">
+                    <div class="feature-icon">
+                        <i class="fas fa-info-circle"></i>
+                    </div>
+                    <div class="feature-body">
+                        <h3 class="feature-title">App Info</h3>
+                        <p class="feature-text">Learn more about SafeDrive and its features.</p>
+                        <button class="btn btn-primary mt-4" data-modal="appInfoModal">
+                            <i class="fas fa-info"></i> Open
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- Modals -->
+    <div id="drowsinessModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title">Drowsiness Detection</h2>
+                <span class="close" data-modal="drowsinessModal">&times;</span>
+            </div>
+            <p class="modal-subtitle">Real-time monitoring to detect driver drowsiness and prevent accidents.</p>
+            <div id="permissionAlert" class="permission-alert" style="display: none;">
+                Camera and GPS permissions are required.
+            </div>
+            <div class="camera-preview" id="videoContainer">
+                <div id="cameraPlaceholder" class="camera-placeholder">
+                    <i class="fas fa-camera"></i>
+                    <p>Click "Start Detection" to activate camera</p>
+                </div>
+                <video id="videoElement" playsinline muted style="display: none; transform: scaleX(-1);" autoplay></video>
+                <canvas id="output"></canvas>
+            </div>
+            <div class="detection-controls">
+                <button id="startDrowsinessDetection" class="action-button start">
+                    <i class="fas fa-play"></i> Start Detection
+                </button>
+                <button id="stopDrowsinessDetection" class="action-button stop">
+                    <i class="fas fa-stop"></i> Stop Detection
+                </button>
+            </div>
+            <div id="drowsinessStatus" class="status-box">
+                <span class="status-dot"></span>Detection Status: Ready
+            </div>
+            <div id="driverStatus" class="status-box">
+                <span class="status-dot"></span>Driver Status: N/A
+            </div>
+        </div>
+    </div>
+</div>
+    <div id="offlineMapsModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title">Maps Navigation</h2>
+                <span class="close" data-modal="offlineMapsModal">&times;</span>
+            </div>
+            <p class="modal-subtitle">Navigate using pre-downloaded map data.</p>
+            <div class="map-controls">
+                <div class="search-controls">
+                    <div class="input-group">
+                        <label for="from">From:</label>
+                        <input type="text" id="from" placeholder="Starting point">
+                    </div>
+                    <div class="location-button-container">
+                        <button id="useCurrentLocation" class="btn btn-secondary">
+                            <i class="fas fa-location-arrow"></i> Use Current Location
+                        </button>
+                    </div>
+                    <div class="input-group">
+                        <label for="to">To:</label>
+                        <input type="text" id="to" placeholder="Destination">
+                    </div>
+                    <div class="button-group">
+                        <button id="getDirections" class="btn btn-primary">
+                            <i class="fas fa-directions"></i> Get Directions
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <div class="map-wrapper">
+                <div id="map" class="map-container"></div>
+            </div>
+        </div>
+    </div>
+    <div id="speedLimiterModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title">Speed Limiter</h2>
+                <span class="close" data-modal="speedLimiterModal">&times;</span>
+            </div>
+            <p class="modal-subtitle">Set and monitor your speed limit to drive safely.</p>
+            <!-- Speedometer Display -->
+            <div id="speedometer" class="speedometer-display">0 km/h</div>
+            <div id="trackStatus" class="trackStatus-display">Tracking Status: Not Started</div>
+            <!-- Status Message -->
+            <div id="status" class="status-message">Waiting for GPS signal...</div>
+            <!-- Control Buttons -->
+            <div class="speed-tracking-controls">
+                <button id="startSpeedTracking" class="action-button start">
+                    <i class="fas fa-play"></i> Start Tracking
+                </button>
+                <button id="stopSpeedTracking" class="action-button stop">
+                    <i class="fas fa-stop"></i> Stop Tracking
+                </button>
+            </div>
+        </div>
+    </div>
+    <div id="settingsModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title">Settings</h2>
+                <span class="close" data-modal="settingsModal">&times;</span>
+            </div>
+            <p class="modal-subtitle">Customize your driver assistance experience.</p>
+            <div class="settings-section">
+                <h5>Notifications</h5>
+                <div class="setting-item">
+                    <label for="alertVolume">Alert Volume</label>
+                    <input type="range" id="alertVolume" min="0" max="100" value="80">
+                </div>
+                <div class="setting-item">
+                    <label>
+                        <input type="checkbox" id="enableSoundAlerts" checked> Enable sound alerts
+                    </label>
+                </div>
+                <div class="setting-item">
+                    <label>
+                        <input type="checkbox" id="enableVibrationAlerts" checked> Enable vibration alerts
+                    </label>
+                </div>
+            </div>
+            <button id="saveSettings" class="btn btn-primary">Save Settings</button>
+        </div>
+    </div>
+    <div id="appInfoModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title">App Info</h2>
+                <span class="close" data-modal="appInfoModal">&times;</span>
+            </div>
+            <div class="app-info">
+                <h4>SafeDrive</h4>
+                <p>Version: 1.0.0</p>
+                <p>Developed by John Enrique C. Dela Cruz</p>
+                <div class="app-features">
+                    <h5>Features:</h5>
+                    <ul>
+                        <li>Map Navigation</li>
+                        <li>Driver Drowsiness Detection</li>
+                        <li>Speed Limiter</li>
+                    </ul>
+                </div>
+                <div class="app-libraries">
+                    <h5>Libraries Used:</h5>
+                    <ul>
+                        <li>Leaflet.js for maps</li>
+                        <li>tensorflow for face detection</li>
+                        <li>Cordova for mobile integration</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <audio id="alertSound" src="audio/warning.mp3"></audio>
+
+    <!-- JavaScript for Modal Functionality -->
+    <script>
+        // Track if the map has been initialized
+        let mapInitialized = false;
+        let map;
+
+        // Get all modals and buttons
+        const modals = document.querySelectorAll('.modal');
+        const openModalButtons = document.querySelectorAll('[data-modal]');
+        const closeModalButtons = document.querySelectorAll('.close');
+
+        // Function to open a modal
+        function openModal(modalId) {
+            const modal = document.getElementById(modalId);
+            if (modal) {
+                modal.style.display = 'block';
+
+                // Initialize the map only for the Offline Maps modal
+                if (modalId === 'offlineMapsModal' && !mapInitialized) {
+                    map = L.map('map').setView([12.8797, 121.7740], 6); // Centered on the Philippines
+                    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                        maxZoom: 19,
+                        attribution: '© OpenStreetMap contributors'
+                    }).addTo(map);
+                    mapInitialized = true;
+                }
+
+                // Call the onModalOpen function if it exists
+                if (typeof onModalOpen === 'function') {
+                    onModalOpen(modalId);
+                }
+            }
+        }
+
+        // Function to close a modal
+        function closeModal(modalId) {
+            const modal = document.getElementById(modalId);
+            if (modal) {
+                modal.style.display = 'none';
+            }
+        }
+
+        // Add event listeners to open modals
+        openModalButtons.forEach(button => {
+            button.addEventListener('click', () => {
+                const modalId = button.getAttribute('data-modal');
+                openModal(modalId);
+            });
+        });
+
+        // Add event listeners to close modals
+        closeModalButtons.forEach(button => {
+            button.addEventListener('click', () => {
+                const modalId = button.getAttribute('data-modal');
+                closeModal(modalId);
+            });
+        });
+
+        // Close modal if clicked outside the content
+        modals.forEach(modal => {
+            modal.addEventListener('click', (event) => {
+                if (event.target === modal) {
+                    modal.style.display = 'none';
+                }
+            });
+        });
+
+        // Geolocation and Routing Functions
+        document.getElementById('useCurrentLocation').addEventListener('click', () => {
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                    (position) => {
+                        const { latitude, longitude } = position.coords;
+                        reverseGeocode(latitude, longitude).then(address => {
+                            document.getElementById('from').value = address || `${latitude}, ${longitude}`;
+                        }).catch(() => {
+                            document.getElementById('from').value = `${latitude}, ${longitude}`;
+                        });
+                    },
+                    (error) => {
+                        alert(`Error getting location: ${error.message}`);
+                    }
+                );
+            } else {
+                alert("Geolocation is not supported by your browser.");
+            }
+        });
+
+        async function reverseGeocode(lat, lng) {
+            const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`;
+            const response = await fetch(url);
+            const data = await response.json();
+            return data.display_name || null;
+        }
+
+        document.getElementById('getDirections').addEventListener('click', async () => {
+            const from = document.getElementById('from').value;
+            const to = document.getElementById('to').value;
+            if (!from || !to) {
+                alert("Please enter both 'From' and 'To' locations.");
+                return;
+            }
+            try {
+                const [fromCoords, toCoords] = await Promise.all([
+                    geocodeAddress(from),
+                    geocodeAddress(to)
+                ]);
+                if (!fromCoords || !toCoords) {
+                    alert("Invalid location entered.");
+                    return;
+                }
+                const route = await calculateRoute(fromCoords, toCoords);
+                displayRouteOnMap(route);
+            } catch (error) {
+                alert(`Error calculating directions: ${error.message}`);
+            }
+        });
+
+        async function geocodeAddress(address) {
+            const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(address)}`;
+            const response = await fetch(url);
+            const data = await response.json();
+            if (data.length > 0) {
+                return [parseFloat(data[0].lat), parseFloat(data[0].lon)];
+            }
+            return null;
+        }
+
+        async function calculateRoute(fromCoords, toCoords) {
+            const [fromLat, fromLng] = fromCoords;
+            const [toLat, toLng] = toCoords;
+            const url = `https://router.project-osrm.org/route/v1/driving/${fromLng},${fromLat};${toLng},${toLat}?geometries=geojson`;
+            const response = await fetch(url);
+            const data = await response.json();
+            if (data.routes && data.routes.length > 0) {
+                return data.routes[0].geometry.coordinates;
+            }
+            throw new Error("No route found.");
+        }
+
+        function displayRouteOnMap(routeCoordinates) {
+            if (map) {
+                map.eachLayer(layer => {
+                    if (layer instanceof L.Polyline) {
+                        map.removeLayer(layer);
+                    }
+                });
+                const latLngs = routeCoordinates.map(coord => [coord[1], coord[0]]);
+                L.polyline(latLngs, { color: 'blue' }).addTo(map);
+                map.fitBounds(latLngs);
+            }
+        }
+    </script>
+    <!-- Cordova -->
+    <script type="text/javascript" src="cordova.js"></script>
+    
+<!-- TensorFlow.js -->
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.11.0/dist/tf.min.js"></script>
+
+<!-- FaceMesh Model -->
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/face-landmarks-detection@1.0.2/dist/face-landmarks-detection.js"></script>
+
+<!-- MediaPipe FaceMesh Backend -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619/face_mesh.js"></script>
+    
+    <!-- Leaflet JavaScript -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+        crossorigin=""></script>
+    
+    <!-- Custom JavaScript -->
+    <script src="js/index.js"></script>
+    <script>
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('/js/service-worker.js').then(registration => {
+                console.log('Service Worker registered:', registration);
+            }).catch(error => {
+                console.error('Service Worker registration failed:', error);
+            });
+        }
+    </script>
+</body>
+</html>
